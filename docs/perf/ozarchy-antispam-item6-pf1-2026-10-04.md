@@ -24001,7 +24001,7 @@ Lag = every 0.1 s in t0 + 10 s .. t0 + 300 s, val2's committed height minus the 
   - The tail no longer holds the senders back, so the bench submits 6% more (1,496 -> 1,585 / s) and the mempool holds 2.4x as much (2,376 -> 5,698). Blocks go from 33% to 99% at the cap, and 6.1 of the 11.9 blocks/s lost are empty blocks that no longer happen. Committed actions / s rise 7.4%, but most of that fills the exec queue instead of executing: at A8, committed 1,575 minus executed 1,493 = 82 / s, and a queue of ~60 blocks x 397 actions over the 300 s window is ~80 / s.
   - Exec is saturated: busy 87% -> 99.7% on every node, queue depth 18 -> ~60 of the bounded channel's 64 (`EXEC_QUEUE_DEPTH`), commit -> exec start 0.9 s -> ~16 s. 1000 / chain_ms gives 4.0 blocks/s for A8 and 4.6 for C8; the measured rates are 3.87 and 4.33. The queue's level matches the wait (60 blocks x 258 ms = 15.5 s), so commits run at what exec drains; the channel is bounded for backpressure (`app.rs`, not re-tested here).
   - val2 shows no clear excess. Its CPU stays 10% below mean(val0, val1) (-0.84 -> -0.81 core, change +0.03 ± 0.08, n.s.; val0 and val1 also serve the senders' RPC). The ratio moves 0.881 -> 0.895, and per 400 actions the gap narrows by 25 ± 21 ms (C8 32 ± 18), about 1.5-2% of val2's 1,750 ms: small, smaller than 70.7's +57-60 ms, and of no consequence here. val2's sys CPU does not rise (-0.009 core ± 0.007). val2 executes as fast as the others (0.657 vs 0.662 ms / action; busy 99.7% on all). Bodies are slower to read when concurrent (full body p50 279 -> 380 ms, p99 401 -> 878 ms; RPC handler time per s 0.84 -> 1.05), but that time is spent waiting in handlers and is not CPU taken from consensus.
-  - A control inside the run: C8 runs the same tail as A8. val2's vote delay excess over mean(val0, val1) is +2.2 ms at A1, +7.2 ms at A8, +1.7 ms at C8, so it follows the node binary, not the tail. Commit p99 rises the same on both arms at depth 8 (+298 / +306 ms); that comes with the full blocks and the saturated pipeline.
+  - A control inside the run: C8 runs the same tail as A8. val2's vote delay excess over mean(val0, val1) is +2.2 ms at A1, +7.2 ms at A8, +1.7 ms at C8, so it follows the node binary, not the tail. **Corrected in 145.9: these are whole-run values. In the load window the excess is +2.56 / +11.93 / +11.87 ms, so it goes with depth 8 at full bodies on both arms, not with the binary.** Commit p99 rises the same on both arms at depth 8 (+298 / +306 ms); that comes with the full blocks and the saturated pipeline.
   - Partly explained: exec wall per action rises 15% (0.573 -> 0.662 ms) on all three nodes equally, while CPU per 1k fills is flat to -1%. It is not val2-specific, so it is not the serving. Actions carry more work at depth 8 (fills per action +9.4%), which covers part of it; the rest was not measured.
   - The one val2 signal left is its commit time, and it cannot be separated from block size in this design (`analyst/commitgap9g4.py`; gap = a node's commit time minus the mean of the other two). Median gap, val2 vs val0 / val1: A1 -1 vs -2 / -2 ms, A8 -29 vs -48 / -49, C8 -8 ± 51 vs -45 / -50, so val2 is 1 ms later than the others at A1 and ~19 ms (A8) to ~40 ms (C8, noisy) later at depth 8. The p99 gap widens on every node: A8 - A1 val2 +204 ± 207, val1 +209 ± 36, val0 +109 ± 31; C8 - A1 val2 +320 ± 181, val0 +172 ± 144, val1 +107 ± 290. val2 is already the latest node at A1 (379 vs 308 / 255 ms). Even if all of it were serving, 20-40 ms at the median against a ~250 ms block does not set a block rate that exec already holds.
 * **Stalls and drops: most of C's T advantage goes away at depth 8.** With ~4 blocks/s, A itself hardly hits its 50 / s limiter (window drops 1,208 at A1 -> 24 at A8; C8 8.7, all validator bucket, byte 0). Stall views are 18.9% (A8) vs 15.2% (C8), -3.7 ± 13.2 pts; re-send lines 132 vs 100; commit p99 +8 ± 44 ms. n = 3 cannot resolve a small stall gain, but the interval excludes 142's C - A of -26.7 pts: the 30% -> 3% is a depth 1 picture. C8 keeps the throughput; a stall, drop or p99 gain over A8 at this load is not resolved.
@@ -24020,6 +24020,351 @@ Lag = every 0.1 s in t0 + 10 s .. t0 + 300 s, val2's committed height minus the 
 ### 143.7 Files
 
 * Tools `ozarchy-s140-9g4-tools/`: `make-specs-9g4.py`, `specs/` (9g4-t, 9g4-smk-{A1, A4, C4, A8, C8}, 9g4-t-rerun, 9g4-t-depth4-notrun), `drivers/`, `smoke-chain-9g4.sh`, `campaign-chain-9g4.sh`, `campaign-chain-9g4-rerun.sh`, `checks/9g4-checks.sh`, `prof/` (`timedwait.py`, `foreign-sampler.py`, `run-with-sampler.sh`, `phase/foreign-phase-1-9g4.txt`), `build/` (`build-9g4.sh`, `stage-9g4.sh`, `build.log`). Analysis `analyst/cells9g4.py` -> `cells9g4-t.txt` (scored set), `cells9g4-t-replaced.txt` (FOREIGN-replaced cells); `analyst/blockrate9g4.py` -> `blockrate9g4-t.txt`; `analyst/commitgap9g4.py` -> `commitgap9g4-t.txt`; `analyst/mix9g4.py` -> `mix9g4-t.txt`; `analyst/lagseries.py`; `analyst/foreign9g4.py` -> `foreign9g4-t.txt`, `foreign9g4-t-rerun.txt`. Stage `ozarchy-s140-9g4-stage/{A,C}`, `build/md5s.txt`. Run dirs `ozarchy-s140-9g4-t-run`, `ozarchy-s140-9g4-t-rerun-run`, smokes `ozarchy-s140-9g4-t-smk{a1,a4,c4,a8,c8}-run`. Units `bench-ozarchy-s140-9g4-chain`, `bench-ozarchy-s140-9g4-rerun-chain`, `bench-ozarchy-s140-9g4-smoke`, `-smoke2`.
+
+## 144. Step 9g5, T shape at tail depth 8 below exec saturation: A8 = main `c40992d7` vs C8 = `perf/validator-gossip-bucket` `96474444` vs D8 = main `4b083920` (pacemaker vset cache), RATE 400
+
+**9g5: at RATE 400 matched/s cannot show a cost, because the offered rate pins it on every arm (C8 - A8 -0.03% ± 0.43; 397 submitted/s on all 9 cells, no cap or budget waits). No consensus-side cost of C is visible: C removes A's limiter stalls and runs 5.5x the block rate with better commit latency. The cost of C at this load is on the execution and CPU side: at equal offered load exec busy 36% -> 91% and CPU per fill +111%, because its 146 blocks/s include ~115 with actions, at 4.9 action slots each, and 28% of those slots are duplicates. No rate met 18c's criteria on C8 (lowest exec busy found: 91%), so RATE 400 is the closest pick, not a clean below-saturation point for C. A8 itself meets them. Unsaturated A8 vs 143's saturated A8: 26.5 vs 3.87 blocks/s and commit p99 480 vs 1,043 ms, but with stall views 73.7% vs 18.9%: A's 50 / s limiter appears to set its block rate. D8 - A8 shows no effect at about ±1% (CPU per fill -0.30% ± 1.02, blocks/s -0.88% ± 1.09).**
+
+Question (18c msg 249, owner OK): section 143 found C8 - A8 +0.06% ± 0.26, but both arms ran at the exec ceiling (99.7% busy, queue ~60 of 64, ~16 s commit -> exec), so a consensus-side cost of C could not show in matched/s. Repeat C vs A at depth 8 below exec saturation. (1) Is a consensus-side cost of C visible, against the owner's ~2% acceptance? (2) Block rate and commit p99 unsaturated vs 143's saturated A8. (3) D8 - A8 (ride-along, lowest priority).
+
+### 144.1 Setup
+
+* Binaries (`ozarchy-s140-9g5-stage/{A,C,D}/release`, `build/md5s.txt`): A `c40992d7` node `a50e55f9` and C `96474444` node `2604e277`, copied from `ozarchy-s140-9g4-stage` and md5-checked; D `4b083920` node `70a74586`, fresh build; flood `dd59d50d` on all. One `bench-throughput` for every cell: main `4b083920`, md5 `4b8c62d7`. Built by `ozarchy-s140-9g5-tools/build/build-9g5.sh` (fresh detached `wt/bq-4b083920`, fresh target dir, `--locked`, `CARGO_INCREMENTAL=0`, shared build lock, 273 s).
+* D's node change checked: `c40992d7..4b083920` outside docs and tools touches `crates/hotstuff_rs/src/pacemaker/implementation.rs` (the tick vset cache) and its new test only, plus one `Cargo.lock` line (`futures` for `bench-throughput`). So D8 - A8 measures that cache alone. D has no validator bucket: `limchk` and `bytechk` passed on all D8 cells.
+* Harness: `wt/bq-4b083920`, `testnet/genesis-weighted-full.json` + params copied from `wt/bq-96c76675` (md5 equal). `96c76675..4b083920` does not touch `tools/`, `testnet/`, `scripts/` or `Cargo.lock`.
+* Shape: 9g4's T via `make-specs-9g5.py` from `9g4-t.json`: stakes 2/2/1, `ORACLE_FEED=seed`, `BENCH_RPCS=0,1` (senders on val0 / val1, tail on val2), 300 s, `TORUS_HEADER_RESEND_MS=250`, validator bucket env in `absent_env`, `IN_FLIGHT_TAIL_DEPTH=8` in every cell, `MAX_IN_FLIGHT=4` unchanged. Only `RATE` changes: 400 actions / s in aggregate (9g4 had 76,000 with the cap and budget limiting).
+* Order: w1 A8 + r1 A8 C8 D8 | r2 D8 C8 A8 | r3 C8 A8 D8, n = 3 per arm.
+* Checks (`checks/9g5-checks.sh`): as 143 (`configchk3`, `handoffchk3`, `limchk`, `bytechk`, `depthchk`, `burstwait`); `end_pass=0`. Reruns add `prof/quietgate.py` before each cell (foreign <= 0.09 core over 120 s).
+* Pacing (`prof/timedwait.py`): keep-warm cron spike mm:x7:03 (`SPIKES = (422,)`, resampled), desktop burst phase mm:06:58 (15 min, last seen 18:37) and a second desktop job from about 14:28 at mm:00:35, 15:35, 30:35, 45:35. That allowed about 4 load windows per hour.
+
+### 144.2 Choosing the rate
+
+18c's criteria: exec busy <= ~80%, queue near empty, commit -> exec well under 1 s, tail lag p99 <= ~10, picked on A8. Rungs are one cell each, unscored, ACCEPT / AGREE / PASS, 0 CHECK FAIL, 300 s except the 120 s C8 at 900 (`analyst/ladder9g5-t.txt`).
+
+| arm, RATE | exec actions/s | submitted (of RATE) | matched/s | exec busy | queue mean (peak) | commit -> exec p50 s | tail lag p99 | blocks/s | actions / nonempty | commit p99 ms | stall views | limiter drops |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A8 1200 | 1,189 | 99.3% | 238,400 | 99.2% | 44-60 (66) | 2.41-3.50 | 15 | 19.1 | 64 | 229 | 1.5% | 101 |
+| A8 1000 | 994 | 99.3% | 199,600 | 86.3% | 9-10 (66) | 0.23-0.25 | 17 | 25.5 | 41 | 454 | 32.5% | 1,973 |
+| A8 900 | 894 | 99.3% | 179,500 | 75.5% | 5.1 (26) | 0.14 | 16 | 25.7 | 37 | 466 | 42.5% | 2,568 |
+| A8 800 | 796 | 99.4% | 160,100 | 67.1% | 4.3 (44) | 0.11 | 16 | 25.6 | 34 | 471 | 48.3% | 3,098 |
+| A8 600 | 596 | 99.3% | 120,100 | 50.5% | 2.4 (13) | 0.07 | 12 | 26.1 | 27 | 478 | 64.4% | 4,229 |
+| A8 400 (scored mean) | 398 | 99.25% | 80,636 | 36.3% | 1.5 (18) | 0.04 | 11 | 26.5 | 19 | 480 | 73.7% | 5,288 |
+| C8 900 (120 s) | 885 | 98.4% | 180,900 | 98.7% | 39-47 (66) | 0.64-0.85 | 30 | 54.6 | 20 | 115 | 0.2% | 7 |
+| C8 700 | 696 | 99.3% | 140,100 | 98.2% | 39-55 (66) | 0.42-0.74 | 32 | 81.1 | 11 | 66 | 0.1% | 4 |
+| C8 600 | 600 | 99.3% | 120,700 | 96.9% | 28-52 (66) | 0.19-0.58 | 33 | 99.8 | 8 | 58 | 0% | 2 |
+| C8 400 | 401 | 99.2% | 80,610 | 91.0% | 17-19 (66) | 0.07 | 41 | 145.1 | 5 | 31 | 0.2% | 14 |
+| D8 900 (120 s) | 884 | 98.4% | 180,500 | 75.9% | 6-7 (37) | 0.17-0.19 | 17 | 25.7 | 38 | 463 | 42.2% | 1,079 |
+
+* **Which limit is active:** `RATE`, on every rung shown. The bench reaches 98.4-99.4% of it, and `wait_cap` and `wait_cancel` (the in-flight cap and the budget hold) have n = 0 in every cell, against ~155,000 budget holds per cell in 9g4. Fills per action (~201) and cancel-all share (~34%) barely move across rungs.
+* **Picking on A8 alone would have failed the question.** A8 and D8 are clearly below saturation at 900, but C8 at 900 is not. As the rate falls, C's block rate rises (54.6 -> 145 blocks/s) and its smaller blocks keep exec busy, so its busy share falls only to 91% at 400. 18c was told before the launch (msgs 251, 252, 255, 256).
+* **RATE 400 is the closest, not a pass.** Time with the exec queue >= 60 of 64 on C8, by node: 700 53 / 48 / 15%, 600 2 / 63 / 6%, 400 0 / 5 / 6%. So 400 is the only rung where backpressure from exec does not hold C's block rate most of the time. C8 still misses busy (91% vs ~80%), queue (mean ~16) and lag (p99 41). A8 meets all four at 400 (p99 11).
+* **Lag in heights is not comparable across block rates.** 41 heights at 146 blocks/s is ~0.28 s, A8's 11 at 26.5 blocks/s is ~0.42 s, and 143's A8 9.7 at 3.87 blocks/s was ~2.5 s. C8's tail is closer to the tip in wall clock than A8's.
+
+### 144.3 Validity, FOREIGN reruns
+
+* Three drivers, all 21 cells rc 0, ACCEPT / AGREE / PASS, node md5 = the arm's staged md5 on all 3 nodes, 0 CHECK FAIL, 0 CELL-FLAG.
+* Main run 15:38-18:07 (`ozarchy-s140-9g5-t`, w1 + 9): desktop Chromium started at 16:09:08 and used 0.2-0.4 core. FOREIGN (`analyst/foreign9g5-t.txt`, 9s rule) broke on 8 of the 9 scored cells (avg 0.31-0.60 core, 2 s peak up to 2.04); only r1-A8 was clean. w1 had one desktop burst (peak 1.65, avg 0.07), unscored.
+* Rerun 18:29-21:39 (`ozarchy-s140-9g5-t-rerun`, all 9 scored cells so each round comes from one driver), started when the gate saw the desktop quiet (~18:27, Chromium closed). 7 cells clean. rerun-r1-C8 and rerun-r2-C8 each caught the mm:45:35 desktop burst (2 s peak 1.9 cores, avg 0.05): that job turned out to run every 15 min, and the pacing had it as 30.
+* Second rerun 21:40-22:59 (`ozarchy-s140-9g5-t-rerun2`, r1 C8, r2 C8): clean (avg 0.03, max 2 s 0.08).
+* Scored set, all FOREIGN clean: rerun-r1-{A8, D8}, rerun2-r1-C8, rerun-r2-{D8, A8}, rerun2-r2-C8, rerun-r3-{C8, A8, D8}.
+* What the foreign load did. Chromium at ~0.5 core lowered C8's block rate 3.7% (140.9 / 141.1 / 140.5 vs 146.0 / 146.7 / 146.3) and raised its chain time to ~6.6 ms from 6.31, while A8 and D8 block rates did not move and their CPU per 1k fills rose ~1.6-2.2% (A8 28.71 / 29.07 / 29.23, D8 28.96 / 28.94 / 29.07). matched/s did not move, pinned by the rate. The 2 s burst alone changed nothing visible: replaced vs rerun2 C8 146.4 / 146.7 vs 146.0 / 146.7 blocks/s.
+* Run order: flat. A8 26.5 / 26.4 / 26.5, C8 146.0 / 146.7 / 146.3, D8 26.4 / 26.1 / 26.2 blocks/s.
+
+### 144.4 Per cell
+
+| cell | arm | matched/s | exec actions/s | fills/action | blk/s | actions/nonempty | empty blocks | commit p50 / p99 ms | stall views | re-sends | drops (validator) | exec busy | queue val0 | commit -> exec ms | tail lag p50 / p99 | val2 / mean(val0, val1) cores | CPU ms / 1k fills |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| rerun-r1-A8 | A8 | 80,574 | 397.6 | 202.7 | 26.5 | 18.9 | 16.6% | 9.4 / 480 | 73.4% | 967 | 5229 (0) | 36.4% | 1.5 | 41 | 3 / 11 | 2.30 / 2.30 | 28.58 |
+| rerun2-r1-C8 | C8 | 80,615 | 401.2 | 200.9 | 146.0 | 5.0 | 23.0% | 6.2 / 31 | 0.1% | 1 | 3 (3) | 90.6% | 16.0 | 62 | 16 / 41 | 4.85 / 4.81 | 59.87 |
+| rerun-r1-D8 | D8 | 80,571 | 397.6 | 202.6 | 26.4 | 18.6 | 15.2% | 9.3 / 479 | 74.2% | 980 | 5109 (0) | 36.4% | 1.5 | 42 | 3 / 11 | 2.28 / 2.29 | 28.36 |
+| rerun-r2-D8 | D8 | 80,545 | 397.6 | 202.6 | 26.1 | 18.9 | 15.5% | 9.2 / 480 | 73.4% | 950 | 5039 (0) | 36.2% | 1.8 | 41 | 3 / 11 | 2.29 / 2.28 | 28.38 |
+| rerun2-r2-C8 | C8 | 80,606 | 401.2 | 200.9 | 146.7 | 4.9 | 21.9% | 6.2 / 31 | 0.1% | 1 | 4 (4) | 91.0% | 16.5 | 67 | 16 / 41 | 4.88 / 4.83 | 60.16 |
+| rerun-r2-A8 | A8 | 80,534 | 397.6 | 202.5 | 26.4 | 18.6 | 15.3% | 9.5 / 480 | 73.6% | 988 | 5330 (0) | 36.2% | 1.5 | 40 | 3 / 11 | 2.29 / 2.29 | 28.45 |
+| rerun-r3-C8 | C8 | 80,620 | 401.2 | 200.9 | 146.3 | 4.8 | 20.5% | 6.2 / 31 | 0.1% | 1 | 8 (8) | 90.8% | 15.5 | 63 | 15 / 41 | 4.88 / 4.82 | 60.06 |
+| rerun-r3-A8 | A8 | 80,801 | 398.9 | 202.6 | 26.5 | 18.8 | 15.9% | 9.4 / 479 | 74.1% | 979 | 5304 (0) | 36.1% | 1.6 | 40 | 3 / 11 | 2.29 / 2.30 | 28.39 |
+| rerun-r3-D8 | D8 | 80,799 | 398.9 | 202.6 | 26.2 | 18.9 | 15.1% | 9.3 / 480 | 73.3% | 964 | 5153 (0) | 36.3% | 1.6 | 41 | 3 / 11 | 2.29 / 2.30 | 28.41 |
+
+Lag and other definitions as in 143. Empty = content-empty, val0 `native=0`. Exec busy = mean(val0, val1); val2 is within 0.1 point on every arm. Practically no full-size (400-action) bodies occur at this rate, so 143's full-body fetch columns are empty here.
+
+### 144.5 Arms and pairs
+
+| | A8 | C8 | D8 | C8 - A8 (paired) | D8 - A8 (paired) |
+|---|---|---|---|---|---|
+| matched/s | 80,636 | 80,614 | 80,638 | -23 ± 344 (-0.03% ± 0.43) | +2 ± 20 (0.00% ± 0.02) |
+| exec actions/s (val0, bench window) | 398.0 | 401.2 | 398.0 | **+3.2 ± 1.9 (+0.80% ± 0.47)** | 0 |
+| fills per executed action | 202.6 | 200.9 | 202.6 | **-1.7 ± 0.1 (-0.82% ± 0.07)** | 0.0 ± 0.1 |
+| orders placed per executed action | 264.4 | 262.0 | 264.4 | -2.4 ± 0.0 | -0.0 ± 0.1 |
+| cancel-all share (accepted, whole run) | 33.8 | 33.8 | 33.8 | 0 | 0 |
+| submitted/s (bench) | 397 | 397 | 397 | 0 | 0 |
+| blocks/s | 26.47 | 146.33 | 26.23 | **+119.87 ± 1.00 (+453% ± 6)** | -0.23 ± 0.29 (-0.88% ± 1.09) |
+| native blocks/s (headline: exec engine ran, includes content-empty) | 26.07 | 141.13 | 25.82 | 115.06 ± 0.83 | -0.25 ± 0.55 |
+| blocks with actions/s (blocks/s x (1 - content-empty share)) | ~22 | ~115 | ~22 | | |
+| content-empty share of blocks (val0 native=0), % | 15.9 | 21.8 | 15.3 | 5.9 ± 2.7 | -0.7 ± 2.0 |
+| action slots committed/s (val2 log) | 420.5 | 567.6 | 420.6 | 147.1 ± 10.3 | 0.1 ± 0.2 |
+| action slots per nonempty block | 18.8 | 4.9 | 18.8 | -13.9 ± 0.4 | 0.0 ± 0.8 |
+| slots that were duplicates, % (slots - processed) | 4.6 | 28.4 | 4.6 | **+23.8 ± 1.3** | 0.0 ± 0.2 |
+| commit interval p50, ms | 9.41 | 6.18 | 9.24 | -3.23 ± 0.13 | -0.16 ± 0.19 |
+| commit interval p99, ms | 479.7 | 30.8 | 479.5 | **-448.8 ± 0.8** | -0.2 ± 1.9 |
+| order age p99, ms | 570 | 141 | 889 | -429 ± 58 | 319 ± 791 |
+| stall views, wall % | 73.71 | 0.08 | 73.64 | **-73.63 ± 0.81** | -0.07 ± 1.91 |
+| stall view mean, ms | 238 | 254 | 242 | 16 ± 6 | 4 ± 15 |
+| re-send lines | 978 | 1 | 965 | -977 ± 26 | -13 ± 63 |
+| limiter drops in window, all | 5,288 | 5 | 5,100 | **-5,283 ± 127** | -187 ± 226 |
+| limiter drops in window, validator bucket | 0 | 5 | 0 | 5 ± 7 | 0 |
+| limiter drops in window, byte | 0 | 0 | 0 | 0 | 0 |
+| mempool native size (mean val0, val1) | 60.0 | 13.8 | 68.3 | -46.2 ± 1.1 | 8.3 ± 13.1 |
+| exec busy val0, val1 mean, % | 36.3 | 90.8 | 36.3 | **+54.6 ± 0.7** | 0.0 ± 0.4 |
+| exec busy val2, % | 36.2 | 90.8 | 36.3 | 54.6 ± 1.0 | 0.1 ± 0.7 |
+| exec queue depth mean val0 (cap 64) | 1.5 | 16.0 | 1.6 | 14.5 ± 1.3 | 0.1 ± 0.4 |
+| exec queue depth peak val0 | 18 | 64 | 27 | 46 ± 27 | 9 ± 39 |
+| commit -> exec start p50, ms (val0, val1 mean) | 40 | 64 | 41 | 24 ± 8 | 1 ± 1 |
+| commit -> exec start p99, ms (val0) | 183 | 508 | 409 | 325 ± 89 | 226 ± 537 |
+| exec chain ms per block (headline) | 13.86 | 6.31 | 14.03 | -7.55 ± 0.10 | 0.17 ± 0.30 |
+| exec wall ms per action slot (val0, val1) | 0.835 | 1.474 | 0.837 | 0.640 ± 0.059 | 0.002 ± 0.016 |
+| tail lag p50, heights | 3.0 | 15.7 | 3.0 | 12.7 ± 1.4 | 0 |
+| tail lag p99, heights | 11.0 | 41.0 | 11.0 | 30.0 ± 0.0 | 0 |
+| CPU cores val2 | 2.29 | 4.87 | 2.29 | 2.58 ± 0.05 | -0.00 ± 0.03 |
+| CPU cores mean(val0, val1) | 2.30 | 4.82 | 2.29 | **+2.53 ± 0.04** | -0.01 ± 0.02 |
+| val2 - mean(val0, val1), cores | -0.005 | 0.048 | -0.000 | 0.053 ± 0.016 | 0.004 ± 0.017 |
+| sys CPU cores mean(val0, val1) | 0.26 | 0.88 | 0.26 | 0.62 ± 0.02 | -0.00 ± 0.01 |
+| val2 - mean(val0, val1), ms per 400 actions | -4.8 | 50.0 | -0.3 | 54.8 ± 16.1 | 4.5 ± 17.4 |
+| CPU ms per 1k fills | 28.47 | 60.03 | 28.38 | **+31.56 ± 0.58 (+110.9% ± 2.9)** | -0.09 ± 0.30 (-0.30% ± 1.02) |
+| val2 commit gap p99, ms | 255.6 | 12.0 | 255.5 | -243.6 ± 0.4 | -0.2 ± 0.4 |
+| val2 vote delay, ms (load window) | 4.98 | 2.97 | 5.05 | -2.01 ± 0.20 | 0.07 ± 0.20 |
+| view duration, ms (val2, load window) | 37.78 | 6.84 | 38.08 | -30.94 ± 0.10 | 0.30 ± 0.67 |
+| val2 RPC handler mean, ms | 4.43 | 1.83 | 4.46 | -2.59 ± 0.04 | 0.04 ± 0.14 |
+
+± = 95% t interval, df 2, n = 3, per round. Bold = headline pairs whose interval excludes 0. Welch (`analyst/cells9g5-t.txt`) on matched/s: C8 - A8 -23 ± 357, p 0.81; D8 - A8 +2 ± 322, p 0.99. Cancel-all share and submitted/s print identical because the bench rounds them; the mix comparison is otherwise in the first rows. Other tables: `analyst/blockrate9g5-t.txt`, `mix9g5-t.txt`, `commitgap9g5-t.txt`.
+
+Exec time by block size (val0, `analyst/dupes9g5-t.txt`, means of the 3 cells):
+
+| native actions in block | A8 blocks/s | A8 ms / block | C8 blocks/s | C8 ms / block |
+|---|---|---|---|---|
+| 0 | 4.1 | 2.9 | 30.7 | 2.3 |
+| 1-2 | 3.0 | 5.2 | 29.1 | 4.9 |
+| 3-9 | 12.2 | 9.0 | 75.0 | 7.8 |
+| 10-49 | 4.4 | 16.6 | 11.1 | 10.0 |
+| 50+ | 2.8 | 54.4 | 0.0 | 47.4 |
+
+Against 143's saturated A8 and C8:
+
+| | 143 A8 (saturated) | 144 A8 (RATE 400) | 143 C8 (saturated) | 144 C8 (RATE 400) |
+|---|---|---|---|---|
+| matched/s | 304,781 | 80,636 | 304,979 | 80,614 |
+| exec actions/s | 1,493 | 398 | 1,517 | 401 |
+| fills per executed action | 204.1 | 202.6 | 201.1 | 200.9 |
+| cancel-all share | 34.2% | 33.8% | 35.0% | 33.8% |
+| blocks/s | 3.87 | 26.47 | 4.33 | 146.33 |
+| actions per nonempty block | 397 | 18.8 | 396 | 4.9 |
+| commit p50 / p99 ms | 182 / 1,043 | 9.4 / 480 | 145 / 1,051 | 6.2 / 31 |
+| stall views | 18.9% | 73.7% | 15.2% | 0.08% |
+| limiter drops in window | 24 | 5,288 | 8.7 | 5 |
+| exec busy | 99.7% | 36.3% | 99.7% | 90.8% |
+| exec queue (cap 64) | 60.6 | 1.5 | 59.0 | 16.0 |
+| commit -> exec p50 | 16.5 s | 40 ms | 15.4 s | 64 ms |
+| tail lag p50 / p99 | 2.3 / 9.7 | 3 / 11 | 3.0 / 18.3 | 15.7 / 41 |
+| CPU ms / 1k fills | 24.38 | 28.47 | 24.30 | 60.03 |
+| val2 - mean(val0, val1), cores | -0.81 | -0.005 | -0.79 | +0.048 |
+
+### 144.6 Reading
+
+* **(1) matched/s cannot show a cost at this rate; no consensus-side cost of C is visible anywhere else.**
+  - matched/s = executed actions / s x fills per action. C8 - A8 is -0.03% ± 0.43 (Welch ± 0.44), which is +0.80% ± 0.47 actions x -0.82% ± 0.07 fills per action. The bench submits 397 actions / s on all 9 cells with no cap or budget waits, so it reaches the offered rate on every arm and the number is pinned by offered load. That interval formally excludes -2%, but it is no evidence for the owner's ~2% acceptance: it would read the same with a much slower node, as long as the node keeps up. The small action / fill split (C8 processes ~1,200 more actions per cell for about the same fills) is not extra offered work: the bench submitted 124,996 actions on both cells checked (rerun-r1-A8, rerun2-r1-C8). It was not traced.
+  - Where a consensus-side cost could show, C8 is better than A8: blocks/s +119.9 ± 1.0, commit p50 -3.2 ± 0.1 ms, commit p99 -449 ± 1 ms, stall views -73.6 ± 0.8 pts, re-send lines 978 -> 1, limiter drops 5,288 -> 5 (all validator bucket, byte 0), mempool 60 -> 14, order age p99 570 -> 141 ms. n = 3 resolves all of these by a wide margin.
+  - **Where C costs: exec and CPU.** Exec busy +54.6 ± 0.7 pts, queue 1.5 -> 16 (peak at the cap), CPU +2.53 ± 0.04 cores per node (of which sys +0.62), CPU per 1k fills +110.9% ± 2.9. On the ladder C8 is above 90% busy at every rate tried, where A8 is at 36-86% up to 1000. That busy share does not by itself mean less capacity, because C's block rate is elastic: it falls as load rises (146 blocks/s at 400, 55 at 900, 4.3 at the ceiling) with blocks growing to match, C8 reaches the offered rate on every rung, and 143 shows the same ceiling as A. So the measured cost is CPU at light load (about 2x per fill and per node), not lost throughput. Elasticity between 900 and the ceiling was not measured.
+  - Why: the same offered actions are cut into many more blocks: 146 blocks/s, ~115 of them with actions, at 4.9 slots each, and a block has a floor cost (2.3 ms empty, 4.9 ms with 1-2 actions): the table above adds up to 91% of wall on C8 and 36% on A8. 28.4% of C8's committed slots are duplicates (A8 4.6%): the slots minus `torus_native_actions_processed` match the `skipping duplicate/replayed native action` log count (49,385-51,434 per cell on C8, 5,936-6,264 on A8). So at this block rate more than a quarter of the slots carry an action an earlier block already carried. CPU per fill was not profiled further, so the shares of block overhead, duplicates and the extra sys time are not separated.
+  - On the ~2% itself: no matched/s shortfall at any load tried. Offered load is reached at 600, 700 (rungs, n = 1) and at 400 (n = 3), and 143 shows equal throughput at the ceiling. Between 900 and the ceiling C was not measured. 9g3's -5.9% at depth 1 is still not split, because no C at depth 1 has been run.
+  - val2: -0.005 -> +0.048 cores vs mean(val0, val1), +54.8 ± 16.1 ms per 400 actions (~1.1% of 5,037 ms), a resolved but small excess on C8. Its commit gap p99 is 12 ms vs ~10 ms on the other nodes.
+* **(2) Unsaturated vs 143's saturated A8: block rate 3.87 -> 26.47, commit p99 1,043 -> 480 ms.** The queue is gone (60 -> 1.5, commit -> exec 16 s -> 40 ms), and commit p50 falls from 182 to 9.4 ms. But the p99 does not fall to a normal commit: 480 ms on A8 and D8 is the stall view. Stall views are 73.7% of wall, mean 238 ms, close to the 250 ms re-send, with 5,288 limiter drops. On the ladder A8's block rate stays 25.5-26.5 from 1000 to 400 while stalls rise from 32.5% to 73.7% and drops from 1,973 to 5,288. C8, whose change here is the validator bucket, runs 5.5x the block rate with 0.08% stalls at the same load. So the evidence points to A's 50 / s limiter setting its ~26 blocks/s, not exec or demand. This is inferred: the per-author message count per block was not traced.
+  - **This corrects 143's reading.** 143 called C's stall gain "a depth 1 picture" because at depth 8 A hardly hit its limiter. Depth was not the cause: exec saturation held blocks to ~4 / s, below the limiter. At depth 8 below saturation C's stall gain is the largest measured so far (-73.6 pts).
+  - CPU per fill is higher unsaturated on every arm (A8 24.4 -> 28.5, +17%), consistent with fewer actions sharing each block's fixed cost; not profiled.
+* **(3) D8 - A8: no effect resolved.** matched/s +2 ± 20, blocks/s -0.23 ± 0.29 (-0.88% ± 1.09), chain +0.17 ± 0.30 ms, exec busy 0.0 ± 0.4 pts, CPU per 1k fills -0.09 ± 0.30 (-0.30% ± 1.02), CPU -0.008 ± 0.024 core per node, commit p99 -0.2 ± 1.9 ms. n = 3 bounds the cache's effect at this load to about ±1%, smaller effects are not resolved, and A's limiter caps D's block rate, so a tick-loop saving can only show in CPU. One watch item: r2-D8 and r3-D8 logged consensus timeouts on val0 and val1 (2 + 3, 2 + 2) with order age p99 ~1,060 ms against ~550 ms. A8 logged some as well (r1 val1 2, r2 val1 1; rung 800 val0 2, age p99 1,325 ms), and the three Chromium-hit D8 cells of the main run logged none on val0, so it is not shown to be D's. It is not resolved at n = 3.
+
+### 144.7 Caveats
+
+* **C8 is not below saturation by 18c's criteria at any rate found.** Exec busy 91%, queue mean 16 with peaks at the cap, lag p99 41. Commit -> exec p50 (64 ms) meets the criterion, and on the 400 rung the queue is at >= 60 in 0-6% of the scrapes, but exec may still hold C's block rate down part of the time. Busy fell from 97% to 91% between 600 and 400, so a lower rate would likely bring it down further; none below 400 was tried.
+* RATE 400 is about a quarter of T's exec capacity (~1,490 actions / s), so this is C at light load, the regime where small blocks are worst. The CPU cost at the ceiling is nil (143: 24.30 vs 24.38 ms / 1k fills). Between those two it was seen only on single rungs.
+* Matched/s resolution: `benchwin_span_s` is whole seconds, 314 or 315 s, so a cell's matched/s moves 0.32% with the span alone (r3 A8 and D8 80,800 vs 80,550 elsewhere). C8 - A8's ± 0.43 is mostly that rounding, and D8 - A8's ± 0.02 is tight only because its pairs had equal spans. Exec actions / s use the same span. Submitted was 124,996 on both cells checked, which over 315 s is the 397 / s shown; processed was 125,257 (rerun-r1-A8) and 126,454 (rerun2-r1-C8), so both exceed submitted, C8 by more. Not traced.
+* Scored rounds are hours apart inside a round: r1 and r2 C8 come from the second rerun (22:01, 22:31), the others from 18:31-21:36. The run order is flat, and replaced C8 cells at 18:41 and 19:41 match.
+* T's stakes are 2 / 2 / 1 with the tail on val2, as 143.
+* Ladder rungs are single cells and unscored. Some took desktop bursts (A8 1200 peak 0.60, C8 900 peak 2.2 and avg 0.20, C8 700 peak 2.0, C8 400 peak 2.0). The rate choice does not hinge on these.
+* 9g6 (18c msg 253) is queued at this RATE on main, so it starts where A's limiter already sets ~26 blocks/s with ~74% stall views.
+
+### 144.8 Files
+
+* Tools `ozarchy-s140-9g5-tools/`: `make-specs-9g5.py`, `specs/` (9g5-t, 9g5-t-rerun, 9g5-t-rerun2, 9g5-lad{1200, 1000, 900, 800, 600, 700c8, 600c8, 400c8}, 9g5-smk-{C8, D8} at RATE 900), `drivers/`, `smoke-chain-9g5.sh`, `campaign-chain-9g5.sh`, `campaign-chain-9g5-rerun.sh`, `campaign-chain-9g5-rerun2.sh`, `checks/9g5-checks.sh`, `prof/` (`timedwait.py`, `quietgate.py`, `foreign-sampler.py`, `run-with-sampler.sh`, `phase/foreign-phase-1-9g5.txt`), `build/` (`build-9g5.sh`, `build.log`). Analysis `analyst/`: `scored.txt`, `ladder9g5.py` -> `ladder9g5-t.txt`, `cells9g5.py` -> `cells9g5-t.txt`, `cells9g5-t-replaced.txt`, `blockrate9g5.py` -> `blockrate9g5-t.txt`, `blockrate9g5-t-replaced.txt`, `mix9g5.py` -> `mix9g5-t.txt`, `mix9g5-t-replaced.txt`, `commitgap9g5.py` -> `commitgap9g5-t.txt`, `dupes9g5.py` -> `dupes9g5-t.txt`, `dupwarn9g5.py` -> `dupwarn9g5-t.txt`, `foreign9g5.py` -> `foreign9g5-t{,-rerun,-rerun2}.txt`, `table144.py` -> `table144.txt`, `lagseries.py`. Stage `ozarchy-s140-9g5-stage/{A,C,D}`, `build/md5s.txt`. Run dirs `ozarchy-s140-9g5-{t,t-rerun,t-rerun2}-run`, rungs and smokes `ozarchy-s140-9g5-t-{lad*,smkc8,smkd8}-run`. Units `bench-ozarchy-s140-9g5-chain`, `-rerun-chain`, `-rerun2-chain`, `-lad1` .. `-lad5`.
+
+## 145. Step 9g6, empty-proposal wait: W0 = `TORUS_EMPTY_PROPOSAL_WAIT_MS` unset vs W10 = 10 vs W20 = 20 on all nodes, main `e3e64e2f`, T shape, RATE 400, tail depth 8
+
+**9g6: under load at RATE 400 the wait works: blocks with actions/s 22.24 -> 24.12 (W10, +8.5% ± 6.5) -> 24.84 (W20, +11.7% ± 7.3), content-empty share 15.8% -> 9.0% -> 6.1%, total blocks/s unchanged (~26.4). Commit p99 is not hurt (-1.7 ± 0.9, -4.0 ± 1.0 ms), but that p99 is the stall view and cannot show a cost of a few ms. matched/s cannot show a cost at all: 124,996 actions submitted on all 9 cells. The costs that do show are commit p50 +1.73 ± 0.17 / +2.11 ± 0.26 ms and CPU per fill +1.61% ± 1.28 / +2.68% ± 0.62. W20 beats W10 in every round (+0.73 ± 0.20 blocks with actions/s). With no load the wait does the opposite of its purpose: idle blocks/s 26.4 -> 27.7 -> 37.9 (W20 +44% ± 6), nearly all empty, limiter drops before the load 1,365 -> 3,049 -> 14,595. n = 3 resolves the signs and W20 over W10, not the size of the load effect, because round 3's W10 and W20 cells sit ~3 points lower for a reason not traced.**
+
+Question (18c msg 253, owner OK): origin/main `e3e64e2f` adds `TORUS_EMPTY_PROPOSAL_WAIT_MS` (node env, off unless > 0, cap 100 ms). A leader whose mempool has nothing new (no EVM tx, no native action outside its own in-flight blocks) holds its fresh block until the first action arrives (loop retries ~10 ms) or the wait ends, then proposes (empty if still nothing). Nudges and re-proposals never wait. Does the wait cut empty blocks without hurting commit p99 or matched/s? W10 vs W20? Headline: blocks with actions per s.
+
+### 145.1 Setup
+
+* One build for every arm (`ozarchy-s140-9g6-stage/M/release`, `build/md5s.txt`): main `e3e64e2f`, node `3c2be6ce`, bench `37d05b4a`, flood `dd59d50d`. Built by `ozarchy-s140-9g6-tools/build/build-9g6.sh` (fresh detached `wt/bq-e3e64e2f`, fresh target dir, `--locked`, `CARGO_INCREMENTAL=0`). The arms differ by node env only.
+* Harness: `wt/bq-e3e64e2f`, `testnet/genesis-weighted-full.json` + params copied from `wt/bq-4b083920` (md5 equal). `4b083920..e3e64e2f` does not touch `tools/`, `testnet/`, `scripts/` or `Cargo.lock`.
+* Shape: 9g5's T via `make-specs-9g6.py` from `9g5-t.json`: stakes 2/2/1, `ORACLE_FEED=seed`, `BENCH_RPCS=0,1` (senders on val0 / val1, tail on val2), 300 s, `TORUS_HEADER_RESEND_MS=250`, validator bucket env in `absent_env`, `IN_FLIGHT_TAIL_DEPTH=8`, `MAX_IN_FLIGHT=4`, `RATE=400` (9g5's final pick).
+* Order: w1 W0 + r1 W0 W10 W20 | r2 W20 W10 W0 | r3 W10 W0 W20, n = 3 per arm. No reply to msg 259's regime question, so RATE 400 as ordered.
+* Checks (`checks/9g6-checks.sh`): as 144 (`configchk3`, `handoffchk3`, `limchk`, `bytechk`, `depthchk` fixed at 8, `burstwait`), `end_pass=0`, plus new `waitenvchk`: `node-env-all.txt` has one row for each of the 3 pids in run.log's `node pids:` line, each with the arm's value (W0: name absent). Run on the three smokes it failed on all 4 wrong-arm test runs and passed on the 3 right ones. The spec also has the arm `expect` and the driver's `envchk` on the same name. **The node has no log line or metric for the wait, so these prove the env reached every node, not how often the wait fired.**
+* Pacing (`prof/timedwait.py`, `prof/quietgate.py` before every cell, foreign <= 0.09 core over 120 s): keep-warm cron mm:x7:03 (seen 23:27:03, 23:37:03), desktop job mm:00:35 / 15:35 / 30:35 / 45:35 (seen 23:30:34). The old mm:06:58 job did not appear in the pre-launch sample or the run. Two fixes in this copy: `LOAD_S` 306 -> 318 (9g5's real window was 314-315 s), and 9g5's script skipped all waiting when it had no 15-minute phase to anchor on, which would have applied here.
+
+### 145.2 Validity
+
+* Driver 23:45-02:15, 10 cells, all rc 0, ACCEPT / AGREE / PASS, node md5 = staged `3c2be6ce` on all 3 nodes, 0 CHECK FAIL, 0 CELL-FLAG, 0 reruns. Re-checked from each cell's summary.json and raw files, not from the campaign's cell index.
+* FOREIGN (`analyst/foreign9g6-t.txt`): all 10 cells clean, avg 0.027-0.029 core, 2 s peak 0.065-0.119 (limits 0.1 / 0.5). `benchwin_span_s` is 315 on all 9 scored cells, so 144's span rounding of 0.32% does not enter here.
+* Control: W0 repeats 144's A8 at this rate: blocks/s 26.40 vs 26.47, content-empty 15.8% vs 15.9%, stall views 73.9% vs 73.7%, drops 5,177 vs 5,288, commit p99 479.4 vs 479.7 ms, CPU per 1k fills 28.40 vs 28.47. W0 is flat over the run: 22.35 / 22.27 / 22.10 blocks with actions/s. Consensus timeouts per arm, all nodes, 3 cells: W0 4, W10 2, W20 7; no pattern resolved (order age p99 row below).
+
+### 145.3 Per cell
+
+| cell | arm | blocks with actions/s | blk/s | content-empty | slots/nonempty | commit p50 / p99 ms | matched/s | exec actions/s | fills/action | submitted | exec busy | stall views | re-sends | drops | view ms | mempool | CPU ms / 1k fills |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| r1-W0 | W0 | 22.35 | 26.50 | 15.7% | 18.7 | 9.29 / 479 | 80,548 | 397.6 | 202.6 | 124996 | 36.3% | 74.2% | 1003 | 5285 | 37.8 | 61 | 28.40 |
+| r1-W10 | W10 | 23.80 | 26.50 | 10.2% | 17.5 | 10.95 / 478 | 80,556 | 397.6 | 202.6 | 124996 | 36.9% | 69.7% | 897 | 5386 | 37.8 | 55 | 28.69 |
+| r1-W20 | W20 | 24.52 | 26.40 | 7.1% | 16.8 | 11.48 / 475 | 80,589 | 397.6 | 202.7 | 124996 | 37.7% | 64.6% | 822 | 5586 | 38.0 | 65 | 29.18 |
+| r2-W20 | W20 | 24.58 | 26.50 | 7.2% | 16.8 | 11.40 / 475 | 80,563 | 397.6 | 202.6 | 124996 | 37.4% | 65.1% | 842 | 5521 | 37.8 | 61 | 29.04 |
+| r2-W10 | W10 | 23.92 | 26.50 | 9.7% | 17.4 | 11.04 / 478 | 80,557 | 397.6 | 202.6 | 124996 | 37.3% | 69.5% | 895 | 5794 | 37.8 | 62 | 28.92 |
+| r2-W0 | W0 | 22.27 | 26.40 | 15.7% | 18.8 | 9.24 / 480 | 80,536 | 397.6 | 202.6 | 124996 | 36.2% | 73.8% | 963 | 5288 | 37.8 | 61 | 28.36 |
+| r3-W10 | W10 | 24.62 | 26.50 | 7.1% | 16.9 | 11.03 / 478 | 80,579 | 397.6 | 202.7 | 124996 | 37.2% | 69.8% | 893 | 5342 | 37.8 | 60 | 28.96 |
+| r3-W0 | W0 | 22.10 | 26.30 | 16.0% | 18.9 | 9.29 / 479 | 80,526 | 397.6 | 202.5 | 124996 | 36.3% | 73.8% | 965 | 4957 | 38.1 | 66 | 28.44 |
+| r3-W20 | W20 | 25.43 | 26.50 | 4.0% | 16.2 | 11.28 / 476 | 80,588 | 397.6 | 202.7 | 124996 | 37.8% | 66.1% | 843 | 5777 | 37.8 | 61 | 29.26 |
+
+Blocks with actions/s = blocks/s x (1 - content-empty share). Empty = content-empty, val0 `native=0`. Exec busy = mean(val0, val1). Submitted = `bench_submitted_actions`. Drops = all nodes, load window.
+
+Cross-check of the headline per cell (`analyst/table145.txt`): that formula, action slots/s / slots per nonempty block (val2 log), and a direct count of val0 blocks with `native > 0` agree within 0.84% on every cell. The second and third agree within 0.01 blocks/s. The formula reads slightly low because the headline blocks/s is rounded to 0.1.
+
+### 145.4 Arms and pairs
+
+| | W0 | W10 | W20 | W10 - W0 (paired) | W20 - W0 (paired) | W20 - W10 (paired) |
+|---|---|---|---|---|---|---|
+| blocks with actions/s = blocks/s x (1 - content-empty) | 22.24 | 24.12 | 24.84 | **1.88 ± 1.41 (+8.45% ± 6.47)** | **2.61 ± 1.58 (+11.73% ± 7.30)** | **0.73 ± 0.20 (+3.02% ± 0.72)** |
+| cross-check: slots/s / slots per nonempty (val2 log) | 22.37 | 24.21 | 24.99 | **1.84 ± 1.50 (+8.25% ± 6.85)** | **2.62 ± 1.52 (+11.72% ± 7.03)** | **0.78 ± 0.19 (+3.21% ± 0.80)** |
+| cross-check: direct count, val0 native > 0 | 22.37 | 24.22 | 24.99 | **1.84 ± 1.50 (+8.24% ± 6.85)** | **2.61 ± 1.53 (+11.69% ± 7.07)** | **0.77 ± 0.20 (+3.18% ± 0.85)** |
+| blocks/s | 26.40 | 26.50 | 26.47 | 0.10 ± 0.25 (+0.38% ± 0.94) | 0.07 ± 0.38 (+0.25% ± 1.44) | -0.03 ± 0.14 (-0.13% ± 0.54) |
+| content-empty share of blocks (val0 native=0), % | 15.8 | 9.0 | 6.1 | **-6.8 ± 4.6** | **-9.6 ± 5.0** | **-2.9 ± 0.9** |
+| native blocks/s (headline: exec engine ran, includes content-empty) | 25.94 | 26.20 | 26.13 | 0.27 ± 0.29 | 0.19 ± 0.38 | -0.08 ± 0.09 |
+| empty blocks/s (headline: exec engine skipped) | 0.49 | 0.29 | 0.31 | **-0.20 ± 0.04** | **-0.18 ± 0.06** | 0.02 ± 0.07 |
+| action slots committed/s (val2 log) | 420.4 | 417.1 | 414.1 | **-3.4 ± 1.7** | **-6.3 ± 1.6** | -3.0 ± 3.1 |
+| action slots per nonempty block | 18.80 | 17.23 | 16.58 | **-1.57 ± 1.03** | **-2.22 ± 1.12** | **-0.65 ± 0.18** |
+| slots that were duplicates, % (slots - processed) | 4.6 | 3.9 | 3.2 | **-0.8 ± 0.5** | **-1.4 ± 0.2** | -0.7 ± 0.7 |
+| commit interval p50, ms | 9.27 | 11.01 | 11.39 | **1.73 ± 0.17** | **2.11 ± 0.26** | **0.38 ± 0.35** |
+| commit interval p99, ms | 479.4 | 477.7 | 475.4 | **-1.7 ± 0.9** | **-4.0 ± 1.0** | **-2.3 ± 0.4** |
+| order age p50, ms | 154.2 | 145.7 | 141.5 | **-8.5 ± 2.6** | **-12.7 ± 2.5** | **-4.2 ± 3.1** |
+| order age p99, ms | 582 | 551 | 604 | -32 ± 102 | 22 ± 144 | 53 ± 153 |
+| matched/s | 80537 | 80564 | 80580 | 27 ± 58 (+0.03% ± 0.07) | 43 ± 44 (+0.05% ± 0.05) | 16 ± 36 (+0.02% ± 0.04) |
+| exec actions/s (val0, bench window) | 397.6 | 397.6 | 397.6 | 0 | 0 | 0 |
+| fills per executed action | 202.6 | 202.6 | 202.7 | 0.1 ± 0.3 (+0.03% ± 0.14) | 0.1 ± 0.2 (+0.05% ± 0.12) | 0.0 ± 0.1 (+0.02% ± 0.07) |
+| orders placed per executed action | 264.4 | 264.4 | 264.4 | 0 | 0 | 0 |
+| cancel-all share (accepted, whole run), % | 33.8 | 33.8 | 33.8 | 0 | 0 | 0 |
+| cancel-all actions accepted (whole run) | 42211 | 42211 | 42211 | 0 | 0 | 0 |
+| bench_submitted_actions (cell total) | 124996 | 124996 | 124996 | 0 | 0 | 0 |
+| val0 actions processed (cell total) | 125258 | 125269 | 125263 | 11 ± 49 | 5 ± 9 | -6 ± 53 |
+| wait_cap n (in-flight cap) | 0 | 0 | 0 | 0 | 0 | 0 |
+| wait_cancel n (budget) | 0 | 0 | 0 | 0 | 0 | 0 |
+| stall views, wall % | 73.93 | 69.68 | 65.30 | **-4.26 ± 0.73** | **-8.63 ± 2.42** | **-4.38 ± 1.70** |
+| stall view mean, ms | 239 | 246 | 248 | 6 ± 12 | 8 ± 18 | 2 ± 6 |
+| re-send lines | 977 | 895 | 836 | **-82 ± 52** | **-141 ± 85** | **-59 ± 34** |
+| limiter drops in window, all | 5177 | 5507 | 5628 | 331 ± 516 (+6.42% ± 9.95) | 451 ± 798 (+8.88% ± 16.56) | 121 ± 896 (+2.38% ± 16.22) |
+| limiter drops in window, validator bucket | 0 | 0 | 0 | 0 | 0 | 0 |
+| limiter drops in window, byte | 0 | 0 | 0 | 0 | 0 | 0 |
+| view duration, ms (val2, load window; equal on all nodes) | 37.88 | 37.78 | 37.86 | -0.10 ± 0.37 | -0.02 ± 0.58 | +0.08 ± 0.27 |
+| mempool native size (mean val0, val1) | 62.6 | 58.8 | 62.3 | -3.8 ± 10.8 | -0.4 ± 12.1 | 3.4 ± 13.5 |
+| exec busy val0, val1 mean, % | 36.3 | 37.1 | 37.7 | **0.9 ± 0.7** | **1.4 ± 0.4** | 0.5 ± 1.0 |
+| exec busy val2, % | 36.4 | 37.2 | 37.5 | **0.8 ± 0.4** | **1.1 ± 0.7** | 0.3 ± 1.1 |
+| exec queue depth mean val0 (cap 64) | 1.6 | 1.4 | 1.3 | -0.2 ± 0.3 | -0.3 ± 0.5 | -0.1 ± 0.5 |
+| commit -> exec start p50, ms (val0, val1 mean) | 41 | 34 | 27 | **-7 ± 1** | **-13 ± 4** | **-6 ± 5** |
+| exec chain ms per block (headline) | 13.90 | 14.09 | 14.34 | **0.19 ± 0.19** | **0.45 ± 0.22** | 0.25 ± 0.32 |
+| exec wall ms per action slot (val0, val1) | 0.835 | 0.875 | 0.900 | **0.040 ± 0.020** | **0.065 ± 0.021** | 0.025 ± 0.032 |
+| tail lag p50, heights | 3.0 | 3.0 | 3.0 | 0 | 0 | 0 |
+| tail lag p99, heights | 11.0 | 11.0 | 11.0 | 0 | 0 | 0 |
+| CPU cores val2 | 2.29 | 2.32 | 2.34 | **0.03 ± 0.03** | **0.05 ± 0.01** | 0.02 ± 0.04 |
+| CPU cores mean(val0, val1) | 2.29 | 2.33 | 2.35 | **0.04 ± 0.03 (+1.73% ± 1.21)** | **0.07 ± 0.02 (+2.92% ± 0.76)** | 0.03 ± 0.04 (+1.16% ± 1.62) |
+| sys CPU cores mean(val0, val1) | 0.26 | 0.27 | 0.28 | **0.01 ± 0.00** | **0.02 ± 0.01** | 0.01 ± 0.01 |
+| CPU ms per 1k fills | 28.40 | 28.86 | 29.16 | **0.46 ± 0.36 (+1.61% ± 1.28)** | **0.76 ± 0.18 (+2.68% ± 0.62)** | 0.30 ± 0.46 (+1.05% ± 1.61) |
+| val2 vote delay, ms (load window) | 5.00 | 4.74 | 4.64 | **-0.27 ± 0.04** | **-0.36 ± 0.04** | **-0.09 ± 0.03** |
+| NO LOAD: idle blocks/s (summary idle_blk_s) | 26.37 | 27.73 | 37.90 | **1.37 ± 0.29 (+5.18% ± 1.08)** | **11.53 ± 1.23 (+43.76% ± 6.07)** | **10.17 ± 1.37 (+36.68% ± 6.20)** |
+| NO LOAD: limiter drops before t_bench0, all nodes | 1365 | 3049 | 14595 | **1684 ± 338** | **13230 ± 262** | **11546 ± 521** |
+| NO LOAD: limiter drops/s before t_bench0, all nodes | 14.1 | 31.2 | 156.9 | **17.1 ± 1.3** | **142.8 ± 2.6** | **125.7 ± 3.9** |
+| NO LOAD: limiter drops after t_bench1, all nodes | 585 | 3205 | 6283 | 2620 ± 8638 | **5698 ± 1000** | 3078 ± 9637 |
+| NO LOAD: re-send lines before t_bench0, all nodes | 350 | 245 | 37 | **-105 ± 34** | **-313 ± 3** | **-208 ± 31** |
+
+± = 95% t interval, df 2, n = 3, per round. Bold = interval excludes 0. Other tables: `analyst/blockrate9g6-t.txt`, `mix9g6-t.txt`, `commitgap9g6-t.txt`, `dupes9g6-t.txt`.
+
+"Empty" has two meanings here. Headline `empty_blk_s` (the exec engine skipped the block) is 0.49 / 0.29 / 0.31 per s, while content-empty blocks are about 4.0 / 2.2 / 1.4 per s. Headline `native_blk_s` (the engine ran) is 25.94 / 26.20 / 26.13, not blocks with actions (22.24 / 24.12 / 24.84).
+
+Exec time by block size (val0, `analyst/dupes9g6-t.txt`, means of the 3 cells):
+
+| native actions in block | W0 blocks/s | W10 blocks/s | W20 blocks/s | W0 ms / block | W10 ms / block | W20 ms / block |
+|---|---|---|---|---|---|---|
+| 0 | 4.02 | 2.23 | 1.39 | 2.8 | 2.9 | 2.7 |
+| 1-2 | 3.23 | 3.18 | 3.28 | 5.2 | 5.5 | 5.6 |
+| 3-9 | 11.91 | 13.63 | 13.71 | 9.0 | 9.3 | 9.6 |
+| 10-49 | 4.39 | 4.72 | 5.46 | 16.5 | 16.1 | 15.8 |
+| 50+ | 2.84 | 2.68 | 2.53 | 54.5 | 54.1 | 54.3 |
+
+### 145.5 Which leader builds the empty blocks
+
+From `analyst/leaders9g6-t.txt` and `leadersum9g6-t.txt` (9t's `leaders9t.py`; each of the 3 nodes builds 33.3% of committed blocks in every cell).
+
+| content-empty share of the blocks this node led, % | W0 | W10 | W20 | W10 - W0 | W20 - W0 | W20 - W10 |
+|---|---|---|---|---|---|---|
+| val0 (senders) | 2.3 | 1.0 | 1.1 | -1.3 ± 0.6 | -1.2 ± 0.7 | +0.1 ± 0.1 |
+| val1 (senders) | 2.0 | 0.9 | 1.1 | -1.2 ± 0.8 | -1.0 ± 1.0 | +0.2 ± 0.4 |
+| val2 (tail, no senders) | 43.0 | 25.1 | 16.3 | **-17.8 ± 13.4** | **-26.7 ± 14.8** | **-8.9 ± 2.3** |
+| val2's share of all content-empty blocks | 90.8 | 93.0 | 88.2 | | | |
+
+By round, val2: W0 42.6 / 42.8 / 43.6, W10 28.6 / 27.1 / 19.5, W20 19.5 / 19.3 / 10.0.
+
+So the empty blocks are nearly all val2's, and the wait's gain is nearly all there. Inferred, not traced: val2 has no senders, so it sees actions only through gossip, and its pool often holds nothing new when it leads. Action slots also shift towards val2: over the window its builds carry 38,167 actions on W0 and 46,040 on W20, and val1's fall from 43,880 to 34,542 (means).
+
+### 145.6 No-load phases (not asked, found in the drop counts)
+
+The phases around the load window carry almost no actions (~90-130 before, ~30-70 after). Before the load runs ~93-102 s from the first commit. `analyst/dropphase9g6-t.txt`, `idle9g6-t.txt`.
+
+| | W0 | W10 | W20 | W10 - W0 | W20 - W0 |
+|---|---|---|---|---|---|
+| idle blocks/s (`idle_blk_s`) | 26.37 | 27.73 | 37.90 | **+1.37 ± 0.29 (+5.2% ± 1.1)** | **+11.53 ± 1.23 (+43.8% ± 6.1)** |
+| limiter drops before the load, all nodes | 1,365 | 3,049 | 14,595 | **+1,684 ± 338** | **+13,230 ± 262** |
+| limiter drops/s before the load | 14.1 | 31.2 | 156.9 | **+17.1 ± 1.3** | **+142.8 ± 2.6** |
+| re-send lines before the load, all nodes | 350 | 245 | 37 | **-105 ± 34** | **-313 ± 3** |
+| limiter drops after the load, all nodes | 585 | 3,205 | 6,283 | 2,620 ± 8,638 | **+5,698 ± 1,000** |
+
+* **On a quiet chain the wait raises the empty block rate.** About 97% of these blocks are empty, so W20 commits ~44% more empty blocks per second than W0. The rate is steady in 10 s bins (38 per s) before and after the load on all W20 cells.
+* The drop counter goes up ~10x on W20 while re-sends fall ~90%. Inferred, not traced: at W0 the idle chain spends most of its wall time in 250 ms stall views, and spacing the proposals by ~20 ms avoids most of those stalls, so the block rate rises even with the hold. Why the drops rise is not traced.
+* W10 is much milder (+5%, drops x2.2), so the effect is not linear in the wait. Only two nonzero values were run.
+* r2-W10's phase after the load is different: 67 s instead of 35-41 s, ~34 blocks/s, 7,296 drops, 69 actions. Not traced. Its load window looks like the other W10 cells, and this one cell is why W10's drops-after row is so wide.
+* These phases are the cell's start and end, not a designed idle test. Their sizes are tight across rounds, but a long idle run was not made.
+
+### 145.7 Reading
+
+* **(1) Does the wait cut empty blocks without hurting commit p99 or matched/s? Under load at this rate: yes for empty blocks, with limits on what the other two can show.**
+  - Headline: blocks with actions/s +1.88 ± 1.41 (W10), +2.61 ± 1.58 (W20). Content-empty -6.8 ± 4.6 and -9.6 ± 5.0 points. Blocks/s does not move (+0.38% ± 0.94, +0.25% ± 1.44). So the wait turns empty blocks into blocks with actions at the same block rate, and slots per nonempty block fall from 18.8 to 17.2 and 16.6. Duplicate slots fall 4.6% -> 3.9% -> 3.2%.
+  - **Commit p99: no harm visible, but low sensitivity.** -1.7 ± 0.9 and -4.0 ± 1.0 ms. This p99 (~480 ms) is the stall view (144), so a cost of a few ms on ordinary commits would not reach it. Its small fall comes with fewer stalls; the link is not traced.
+  - **Commit p50 does rise:** +1.73 ± 0.17 and +2.11 ± 0.26 ms, on 9.27 ms. Order age p50 falls at the same time: -8.5 ± 2.6 and -12.7 ± 2.5 ms on 154 ms. Order age p99 is not resolved (-32 ± 102, +22 ± 144 ms). Tail lag is unchanged (3 / 11 heights). That the p50 rise is the leader's hold, and the order age fall is actions reaching a block sooner, is inferred, since the hold is not measured.
+  - **matched/s cannot show a cost here.** +0.03% ± 0.07 and +0.05% ± 0.05. It is pinned by the offered rate: `bench_submitted_actions` is 124,996 on all 9 cells (397 / s, 99.25% of RATE), `wait_cap` and `wait_cancel` n = 0. Split: exec actions/s 397.6 on every cell, fills per action 202.6 / 202.6 / 202.7, cancel-all 42,211 actions on every cell (33.8%). All this shows is that the node keeps up with 400 actions / s on all arms. It says nothing about capacity near the ~1,490 actions / s ceiling, which was not run.
+  - **Costs that do show:** CPU per 1k fills +1.61% ± 1.28 and +2.68% ± 0.62, cores per node +0.04 ± 0.03 and +0.07 ± 0.02, exec busy +0.9 ± 0.7 and +1.4 ± 0.4 points, chain +0.19 ± 0.19 and +0.45 ± 0.22 ms, exec ms per slot +0.040 ± 0.020 and +0.065 ± 0.021. Consistent with 144's block floor cost (the same actions in more, smaller blocks); not profiled. No backlog: queue ~1.5, commit -> exec p50 falls 41 -> 34 -> 27 ms.
+* **(2) Limiter and stalls.** Stall views fall -4.26 ± 0.73 (W10) and -8.63 ± 2.42 points (W20), re-send lines -82 ± 52 and -141 ± 85. Limiter drops in the load window are not resolved: +6.4% ± 10.0 and +8.9% ± 16.6, validator and byte counters 0 as expected on main. So stalls fall without drops falling, and blocks/s stays at ~26.5. Whether the limiter still sets that rate at W20 is not traced. Stall views are still 65% of wall at W20, so the wait leaves this regime in place rather than ending it.
+* **(3) W10 vs W20: W20 gives more under load.** Blocks with actions +0.73 ± 0.20 (+3.02% ± 0.72; +0.72 / +0.66 / +0.81 by round), content-empty -2.9 ± 0.9 points, val2's empty share -8.9 ± 2.3 points, stalls -4.38 ± 1.70 points, commit p99 -2.3 ± 0.4 ms, commit p50 +0.38 ± 0.35 ms. Extra CPU per fill +1.05% ± 1.61 and exec busy +0.5 ± 1.0 points are not resolved. **With no load W10 is clearly better:** +5% vs +44% idle blocks/s and drops x2.2 vs x10.7. So the choice depends on how much time the chain spends idle, and this bench does not settle that.
+
+### 145.8 Caveats
+
+* **What n = 3 can and cannot resolve.** Replicate noise on the headline, max - min over rounds: W0 0.25, W10 0.82, W20 0.92 blocks with actions/s. The sign holds in all 3 rounds for both arms (W10 - W0 +1.45 / +1.65 / +2.52, W20 - W0 +2.17 / +2.31 / +3.33), but the size is known only to about ± 60-75% of itself. Not resolved: limiter drops in the window (± 10-17%), order age p99 (± 100-150 ms), mempool (± 11-14), W20 - W10 CPU (± 1.6%).
+* **Round 3 anomaly, not traced.** r3-W10 and r3-W20 are ~3 content-empty points below their arm's other cells (W10 10.2 / 9.7 / 7.1%, W20 7.1 / 7.2 / 4.0%), all of it in val2's blocks (`leadersum9g6-t.txt`). It holds across the whole window in 30 s bins (`emptyseries9g6-t.txt`), so it is not a burst. r3-W0 ran between them and did not move (16.0%). Both cells finished after 01:30 (01:37, 02:07), so a change over time that only the wait arms feel cannot be told from a round effect. FOREIGN is equal on all cells. It sets the wide W10 - W0 and W20 - W0 intervals. W20 - W10 stays tight because both moved together.
+* **Regime.** Main has no validator bucket, so 9g6 runs where A's 50 / s limiter appears to hold ~26 blocks/s with ~74% stall views at W0 (144; inferred there, not traced per author). The wait's effect here should not be assumed at another rate or on a bucket node. C8 at this rate runs 146 blocks/s, ~0.1% stalls, 22% content-empty (144), and the wait has not been run there.
+* Rate: RATE 400 is about a quarter of T's exec capacity. Higher rates, with fewer empty blocks at W0, were not run.
+* Waits other than 10 and 20 ms were not run; the cap is 100 ms. The retry loop is ~10 ms, so W10 may hold for little more than one retry (read from the code comment, not measured).
+* T's stakes are 2 / 2 / 1 with senders on val0 / val1 and the tail on val2. Since nearly all empty blocks are val2's, the size of the gain depends on this layout.
+* Smokes (120 s, one cell per arm, unscored) gave content-empty 17.4 / 11.2 / 7.8%, in line with r1 and r2.
+
+### 145.9 Correction: view and vote rows in 143 and 144
+
+`blockrate9g{4,5,6}.py` read `consensus_by_node.<val>.view_*`, which covers the whole run including the no-load phases, while their tables read as load window. Load-window values come from `consensus_by_node.<val>.load` (`ozarchy-s140-9g6-tools/analyst/viewload.py` -> `viewload.txt`). 145 and 144 now use them. In 145 this removed an artifact: the whole-run view duration fell 37.90 -> 36.83 ms on W20 only because of the faster idle phases; under load it is flat. 144's conclusions do not change.
+
+**143's "control inside the run" was wrong.** It read val2's vote delay excess over mean(val0, val1) as +2.2 (A1) / +7.2 (A8) / +1.7 ms (C8) and concluded it follows the node binary, not the tail. In the load window it is +2.56 / +11.93 / +11.87 ms: A8 - A1 **+9.37 ± 4.27**, C8 - A8 -0.06 ± 2.20. So it goes with depth 8 at full bodies on both arms, not with the binary, and that argument against an effect of val2's serving falls away. The rest of 143's reading stands: val2's CPU shows no excess, and exec is what holds ~4 blocks/s, with ~9 ms small beside a ~246 ms view (143's load-window view duration: A1 62.65, A8 246.37, C8 229.78 ms; the whole-run values 60.03, 181.30, 63.63 mixed in the idle phases). Depth alone does not produce it: at depth 8 with small bodies (144) the excess is +0.92 (A8) and +0.25 ms (C8). Whether it comes from body size, concurrent reads of full bodies or saturation is not separated.
+
+### 145.10 Files
+
+* Tools `ozarchy-s140-9g6-tools/`: `make-specs-9g6.py`, `specs/` (9g6-t, 9g6-smk-{W10, W20}), `drivers/`, `smoke-chain-9g6.sh`, `campaign-chain-9g6.sh`, `checks/9g6-checks.sh`, `prof/` (`timedwait.py`, `quietgate.py`, `foreign-sampler.py`, `run-with-sampler.sh`, `phase/foreign-phase-1-9g6.txt`), `build/` (`build-9g6.sh`, `build.log`). Analysis `analyst/`: `scored.txt`, `cells9g6.py` -> `cells9g6-t.txt`, `blockrate9g6.py` -> `blockrate9g6-t.txt`, `mix9g6.py` -> `mix9g6-t.txt`, `commitgap9g6.py` -> `commitgap9g6-t.txt`, `dupes9g6.py` -> `dupes9g6-t.txt`, `dupwarn9g6.py` -> `dupwarn9g6-t.txt`, `foreign9g6.py` -> `foreign9g6-t.txt`, `emptyseries9g6.py` -> `emptyseries9g6-t.txt`, `leadersum9g6.py` -> `leaders9g6-t.txt` (from 9t's `leaders9t.py`), `leadersum9g6-t.txt`, `dropphase9g6.py` -> `dropphase9g6-t.txt`, `idle9g6.py` -> `idle9g6-t.txt`, `table145.py` -> `table145.txt`, `viewload.py` -> `viewload.txt`. Stage `ozarchy-s140-9g6-stage/M`, `build/md5s.txt`. Run dir `ozarchy-s140-9g6-t-run`, smokes `ozarchy-s140-9g6-t-smoke-s0`, `ozarchy-s140-9g6-t-smkw10-smoke-s0`, `ozarchy-s140-9g6-t-smkw20-smoke-s0`. Unit `bench-ozarchy-s140-9g6-chain`, chain log + `campaign.done` in `ozarchy-s140-9g6-chain-run`.
 
 ## Open
 
